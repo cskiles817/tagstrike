@@ -43,6 +43,7 @@ video.zoom{transform:scale(2)}
 #guns button.sel{border-color:#ffb020;color:#ffb020}
 #fire{width:110px;height:110px;border-radius:50%;background:#d32020cc;border:4px solid #fff;font-size:18px}
 #ammo{text-align:center;font-size:22px;font-weight:800;text-shadow:0 0 4px #000;margin-bottom:6px}
+#ammo b{font-size:32px}
 #reload{width:110px;margin-bottom:8px;background:#000a}
 #powers{display:flex;gap:6px;margin-bottom:6px}
 #powers button{background:#000a;padding:9px 10px;font-size:14px}
@@ -63,6 +64,7 @@ video.zoom{transform:scale(2)}
 
 <div id="home" class="screen on">
   <h1>TAG STRIKE</h1>
+  <p><small>Version 4</small></p>
   <p>Real-world AR shooter. One person hosts and everyone else joins with the code.</p>
   <input id="name" placeholder="Your call sign" maxlength="14">
   <button class="big" id="hostBtn">Host a game</button>
@@ -131,7 +133,7 @@ const GUNS={
   shotgun:{name:"Shotgun",dmg:45,cool:900, mag:6, reload:2600,radius:.090,need:.12},
   sniper :{name:"Sniper", dmg:80,cool:1500,mag:4, reload:3000,radius:.012,need:.35,zoom:true}
 };
-const DEFAULTS={health:100,respawn:5,lives:0,minutes:5,killLimit:15,damage:1,regen:0,teams:false,friendly:false,unlimited:false,mags:4,aim:1,pistol:true,rifle:true,shotgun:true,sniper:true,
+const DEFAULTS={health:100,respawn:5,lives:0,minutes:5,killLimit:15,damage:1,regen:0,teams:false,friendly:false,unlimited:false,ammo_pistol:60,ammo_rifle:150,ammo_shotgun:30,ammo_sniper:20,aim:1,pistol:true,rifle:true,shotgun:true,sniper:true,
   env:"indoor",mode:"dm",caps:3,healthPacks:false,packHeal:50,packCool:30,grenades:2,nadeDmg:60,shield:true,shieldSecs:5,shieldCool:30};
 const ENV={indoor:[.45,.2],outdoor:[.48,.3],dim:[.35,.12]};   // minimum saturation, brightness
 const ITEMS={health:"Health pack",flag0:"Team 1 flag",flag1:"Team 2 flag"};
@@ -157,7 +159,10 @@ const SETTING_UI=[
   ["killLimit","Eliminations to win (0 = off)",[0,5,10,15,25,50]],
   ["regen","Health regen per second",[0,2,5,10]],
   ["aim","Aim assist",[[.7,"Strict"],[1,"Normal"],[1.8,"Easy"]]],
-  ["teams","Team battle"],["friendly","Friendly fire"],["unlimited","Unlimited ammo"],["mags","Spare magazines per gun",[1,2,4,8,12]],
+  ["teams","Team battle"],["friendly","Friendly fire"],["unlimited","Unlimited ammo"],["ammo_pistol","Pistol total ammo",[12,24,36,60,96,120]],
+  ["ammo_rifle","Rifle total ammo",[30,60,90,150,240,300]],
+  ["ammo_shotgun","Shotgun total ammo",[6,12,18,30,48,60]],
+  ["ammo_sniper","Sniper total ammo",[4,8,12,20,32,40]],
   ["pistol","Allow pistol"],["rifle","Allow rifle"],["shotgun","Allow shotgun"],["sniper","Allow sniper"]
 ];
 
@@ -200,6 +205,7 @@ async function prepare(){
   try{localStorage.setItem("tsname",n)}catch(e){}
   try{navigator.audioSession.type="playback"}catch(e){}   // lets iPhone play sound with the silent switch on
   audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+  loadRecordings();
   if(!await startCamera())return null;
   keepAwake();return n;
 }
@@ -343,7 +349,7 @@ async function host(isSolo){
   if(!window.Peer)return toast("Couldn't load networking. Check your internet and reload.");
   code=Array.from({length:4},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.random()*24|0]).join("");
   toast("Creating game…");
-  peer=new Peer("tagstrike-v3-"+code);
+  peer=new Peer("tagstrike-v4-"+code);
   peer.on("open",()=>{$("toast").style.display="none";broadcast()});
   peer.on("connection",c=>{
     let id=null;
@@ -368,7 +374,7 @@ async function join(){
   if(peer)peer.destroy();
   peer=new Peer();
   peer.on("open",()=>{
-    const c=hostConn=peer.connect("tagstrike-v3-"+code,{reliable:true});
+    const c=hostConn=peer.connect("tagstrike-v4-"+code,{reliable:true});
     const timer=setTimeout(()=>{if(!c.open)toast("Can't reach the host. Get on the same Wi-Fi and try again.")},12000);
     c.on("open",()=>{clearTimeout(timer);$("toast").style.display="none";c.send({t:"join",id:myId,name})});
     c.on("data",m=>{
@@ -475,8 +481,8 @@ function drawGuns(s){
     $("guns").innerHTML=list.map(g=>`<button data-g="${g}" class="${g===gun?"sel":""}">${GUNS[g].name}</button>`).join("");
   }
   const w=GUNS[gun];
-  if(ammo[gun]===undefined){ammo[gun]=w.mag;reserve[gun]=w.mag*s.mags}
-  $("ammo").innerHTML=s.unlimited?"∞":(reloading?"…":ammo[gun])+" / "+reserve[gun]+"<br><small>Total "+(ammo[gun]+reserve[gun])+"</small>";
+  if(ammo[gun]===undefined){ammo[gun]=Math.min(w.mag,s["ammo_"+gun]);reserve[gun]=s["ammo_"+gun]-ammo[gun]}
+  $("ammo").innerHTML=s.unlimited?"<small>TOTAL</small><br><b>∞</b>":"<small>MAG "+(reloading?"…":ammo[gun])+"</small><br><small>TOTAL</small> <b>"+(ammo[gun]+reserve[gun])+"</b>";
   const size=Math.max(22,Math.min(innerWidth,innerHeight)*w.radius*2*(w.zoom?2:1));
   $("cross").style.width=$("cross").style.height=size+"px";
   $("cam").classList.toggle("zoom",!!w.zoom);
@@ -623,26 +629,74 @@ setInterval(()=>{
 },500);
 
 /* ---------- gun sounds ---------- */
-let noiseBuf=null;
-// a burst of filtered noise: the crack of a shot, or a mechanical click
-function noise(delay,dur,freq,vol,type="lowpass"){
-  if(!audio)return;
-  if(!noiseBuf){
-    noiseBuf=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
-    const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  }
-  const t=audio.currentTime+delay,src=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain();
-  src.buffer=noiseBuf;f.type=type;f.frequency.value=freq;
-  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
-  src.connect(f).connect(g).connect(audio.destination);src.start(t);src.stop(t+dur);
-}
-const SOUNDS={
-  pistol(){noise(0,.14,3200,.6);beep(260,.09,"triangle",.4)},
-  rifle(){noise(0,.09,5000,.55);beep(180,.07,"sawtooth",.25)},
-  shotgun(){noise(0,.5,1300,1);beep(110,.3,"sine",.7);noise(.55,.06,2000,.35,"bandpass");noise(.7,.06,1500,.35,"bandpass")},
-  sniper(){noise(0,.35,6000,.9);noise(.02,1.1,900,.7);beep(90,.6,"sine",.8);noise(.35,.5,700,.25);noise(.95,.05,3000,.3,"bandpass")}
+// SYNTH-START
+// Builds one shot sample by sample: sharp crack, muzzle blast, low thump, action noise, then echoes.
+const VOICES={
+  pistol :{len:.7, crack:1.0,blast:[5000,700,.035],thump:[190,.05,.7],tail:.20,gain:.8, clicks:[[.09,.5],[.125,.35]]},
+  rifle  :{len:.55,crack:1.0,blast:[6500,900,.028],thump:[150,.045,.8],tail:.16,gain:.75,clicks:[[.055,.3]]},
+  shotgun:{len:1.5,crack:.8, blast:[2800,250,.11], thump:[110,.13,1.3],tail:.40,gain:1,  clicks:[[.55,.8],[.60,.5],[.74,.9]]},
+  sniper :{len:2.2,crack:1.4,blast:[7500,350,.09], thump:[95,.20,1.3], tail:.75,gain:1,  clicks:[[.80,.5],[.95,.4],[1.15,.6]]}
 };
-const gunSound=g=>SOUNDS[g]();
+function synthShot(name,rate,outdoor){
+  const v=VOICES[name],n=Math.floor(v.len*rate*(outdoor?1.3:1)),dry=new Float32Array(n),out=new Float32Array(n);
+  const rnd=()=>Math.random()*2-1,coef=f=>1-Math.exp(-2*Math.PI*f/rate);
+  let low=0,low2=0,phase=0;
+  for(let i=0;i<n;i++){
+    const t=i/rate,[f0,f1,tau]=v.blast,[tf,ttau,tamp]=v.thump;
+    const k=coef(f1+(f0-f1)*Math.exp(-t/(tau*.7)));
+    low+=k*(rnd()-low);low2+=k*(low-low2);
+    phase+=2*Math.PI*(45+(tf-45)*Math.exp(-t/.04))/rate;
+    const x=v.crack*rnd()*Math.exp(-t/.0025)+low2*4*Math.exp(-t/tau)+tamp*Math.sin(phase)*Math.exp(-t/ttau);
+    dry[i]=Math.tanh(x*2.2)*Math.min(1,t/.0004);
+  }
+  out.set(dry);
+  // reflections: close and dense indoors, late and dull outdoors
+  for(const [d,g,f] of outdoor?[[.11,.22,1600],[.23,.15,1000],[.41,.10,700]]:[[.013,.35,3500],[.029,.25,2800],[.047,.18,2000]]){
+    const off=Math.floor(d*rate),k=coef(f);let y=0;
+    for(let i=off;i<n;i++){y+=k*(dry[i-off]-y);out[i]+=g*y}
+  }
+  let r=0;const decay=v.tail*(outdoor?1.3:.7),k=coef(outdoor?900:2200);
+  for(let i=Math.floor(.02*rate);i<n;i++){r+=k*(rnd()-r);out[i]+=r*(outdoor?.55:.7)*Math.exp(-i/rate/decay)}
+  for(const [d,g] of v.clicks){
+    const off=Math.floor(d*rate);let y=0;
+    for(let i=0;i<rate*.03&&off+i<n;i++){
+      const t=i/rate,w=rnd(),hp=w-y;y+=coef(2500)*(w-y);
+      out[off+i]+=g*.3*(hp*.7+Math.sin(2*Math.PI*2300*t)*.5+Math.sin(2*Math.PI*3700*t)*.3)*Math.exp(-t/.005);
+    }
+  }
+  let peak=0;for(let i=0;i<n;i++)peak=Math.max(peak,Math.abs(out[i]));
+  const fade=rate*.05;
+  for(let i=0;i<n;i++)out[i]*=v.gain/peak*Math.min(1,(n-i)/fade);
+  return out;
+}
+// SYNTH-END
+let shotCache={},recorded={};
+// optional real recordings: pistol.mp3, rifle.mp3, shotgun.mp3, sniper.mp3 uploaded next to index.html
+function loadRecordings(){
+  for(const g in VOICES){
+    if(g in recorded)continue;recorded[g]=null;
+    fetch(g+".mp3").then(r=>{if(!r.ok)throw 0;return r.arrayBuffer()})
+      .then(data=>new Promise((ok,no)=>audio.decodeAudioData(data,ok,no)))
+      .then(buf=>recorded[g]=buf).catch(()=>{});
+  }
+}
+function gunSound(g){
+  if(!audio)return;
+  const outdoor=!!S&&S.settings.env==="outdoor",key=g+outdoor;
+  let buf=recorded[g];
+  if(!buf){
+    if(!shotCache[key]){
+      // a few takes so rapid fire doesn't sound identical
+      shotCache[key]=[0,1,2].map(()=>{
+        const data=synthShot(g,audio.sampleRate,outdoor),b=audio.createBuffer(1,data.length,audio.sampleRate);
+        b.getChannelData(0).set(data);return b;
+      });
+    }
+    buf=shotCache[key][Math.random()*3|0];
+  }
+  const src=audio.createBufferSource();src.buffer=buf;src.playbackRate.value=.97+Math.random()*.06;
+  src.connect(audio.destination);src.start();
+}
 function onEvent(m){
   if(m.t==="hit"){beep(m.kill?900:1400,m.kill?.35:.08,"square");$("cross").animate([{transform:"translate(-50%,-50%) scale(1.8)"},{transform:"translate(-50%,-50%) scale(1)"}],200)}
   if(m.t==="hurt"){
