@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Tag Strike">
+<title>Tag Strike</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0b0f0c;color:#eef;font:16px -apple-system,system-ui,sans-serif}
+.screen{position:fixed;inset:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px);display:none;z-index:2;background:#0b0f0c}
+.screen.on{display:block}
+h1{font-size:34px;letter-spacing:3px;margin:12px 0;color:#ffb020}
+h3{margin:18px 0 8px;color:#ffb020}
+p{opacity:.8;margin:6px 0;line-height:1.4}
+button,input,select{font:inherit;border-radius:10px;border:1px solid #3a463d;background:#1a221c;color:#fff;padding:12px;touch-action:manipulation}
+input{-webkit-user-select:text;user-select:text;width:100%;margin:6px 0}
+button{font-weight:700}
+.big{width:100%;margin:6px 0;background:#ffb020;color:#111;border:0}
+.alt{width:100%;margin:6px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid #222b24}
+.row select,.row input[type=number]{width:130px;margin:0}
+input[type=checkbox]{width:26px;height:26px}
+.dot{display:inline-block;width:16px;height:16px;border-radius:50%;margin-right:8px;vertical-align:-2px}
+#code{font-size:44px;font-weight:800;letter-spacing:10px;text-align:center;-webkit-user-select:text;user-select:text}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+video.zoom{transform:scale(2)}
+#hud{position:fixed;inset:0;display:none;z-index:1;touch-action:none}
+#hud.on{display:block}
+#cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:2px solid #fff;border-radius:50%;box-shadow:0 0 4px #000}
+#cross:after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:50%}
+#cross.lock{border-color:#ff3030}
+#lockName{position:absolute;left:0;right:0;top:calc(50% + 60px);text-align:center;font-weight:800;text-shadow:0 0 4px #000}
+#top{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 8px);text-shadow:0 0 4px #000;font-weight:700}
+#hpbar{height:14px;background:#0008;border-radius:7px;overflow:hidden;margin:4px 0}
+#hpfill{height:100%;background:#3d3}
+#feed{font-size:13px;margin-top:6px}
+#bottom{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);display:flex;justify-content:space-between;align-items:flex-end;gap:8px}
+#guns{display:flex;flex-direction:column;gap:6px}
+#guns button{background:#000a;padding:9px 12px;text-align:left}
+#guns button.sel{border-color:#ffb020;color:#ffb020}
+#fire{width:110px;height:110px;border-radius:50%;background:#d32020cc;border:4px solid #fff;font-size:18px}
+#ammo{text-align:center;font-size:22px;font-weight:800;text-shadow:0 0 4px #000;margin-bottom:6px}
+#reload{width:110px;margin-bottom:8px;background:#000a}
+#powers{display:flex;gap:6px;margin-bottom:6px}
+#powers button{background:#000a;padding:9px 10px;font-size:14px}
+#use{position:absolute;left:50%;transform:translateX(-50%);top:calc(50% + 90px);display:none;background:#ffb020;color:#111;white-space:nowrap}
+#flags{font-size:13px}
+.shielded{box-shadow:inset 0 0 60px 20px #29f}
+#flash{position:fixed;inset:0;pointer-events:none;background:red;opacity:0;transition:opacity .3s;z-index:3}
+#dead{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;background:#300c;font-size:30px;font-weight:800;padding:24px}
+#scanUI{position:fixed;inset:0;display:none;z-index:4}
+#scanUI.on{display:block}
+#scanBox{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px;border:3px solid #fff;box-shadow:0 0 4px #000}
+#scanPanel{position:absolute;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);background:#000c;border-radius:14px;padding:12px;text-align:center}
+#toast{position:fixed;left:16px;right:16px;top:40%;background:#000e;border:1px solid #ffb020;border-radius:12px;padding:14px;text-align:center;display:none;z-index:6}
+</style>
+</head>
+<body>
+<video id="cam" playsinline autoplay muted></video>
+
+<div id="home" class="screen on">
+  <h1>TAG STRIKE</h1>
+  <p>Real-world AR shooter. One person hosts and everyone else joins with the code.</p>
+  <input id="name" placeholder="Your call sign" maxlength="14">
+  <button class="big" id="hostBtn">Host a game</button>
+  <h3>Or join</h3>
+  <input id="joinCode" placeholder="4-letter game code" maxlength="4" autocapitalize="characters" autocorrect="off">
+  <button class="alt" id="joinBtn">Join game</button>
+  <button class="alt" id="soloBtn">Practice solo (test your camera)</button>
+  <p>Play only in a safe, private space with people who agreed to play. Watch where you walk. Never play near roads, stairs or strangers, and don't use it where it could look like you're filming people.</p>
+</div>
+
+<div id="lobby" class="screen">
+  <p style="text-align:center">Game code</p>
+  <div id="code"></div>
+  <h3>Players</h3>
+  <p>Each player wears their color on their chest (shirt, or a large sheet of bright paper). Then another player taps <b>Scan</b> next to their name and aims at it. Scan in the light you'll play in.</p>
+  <div id="players"></div>
+  <div id="items"></div>
+  <h3>Settings <small id="hostNote"></small></h3>
+  <div id="settings"></div>
+  <button class="big" id="startBtn">Start match</button>
+  <button class="alt" id="leaveBtn">Leave</button>
+</div>
+
+<div id="end" class="screen">
+  <h1>MATCH OVER</h1>
+  <h3 id="winner"></h3>
+  <div id="scores"></div>
+  <button class="big" id="againBtn">Back to lobby</button>
+</div>
+
+<div id="hud">
+  <div id="cross"></div><div id="lockName"></div>
+  <div id="top">
+    <div style="display:flex;justify-content:space-between"><span id="hpText"></span><span id="clock"></span><span id="kd"></span></div>
+    <div id="hpbar"><div id="hpfill"></div></div>
+    <div id="flags"></div><div id="feed"></div>
+    <button id="quitBtn" style="padding:6px 10px;background:#000a;font-size:13px">Exit</button>
+  </div>
+  <div id="bottom">
+    <div><div id="powers"><button id="nade"></button><button id="shield"></button></div><div id="guns"></div></div>
+    <div><div id="ammo"></div><button id="reload">Reload</button><br><button id="fire">FIRE</button></div>
+  </div>
+  <button id="use"></button>
+  <div id="dead"></div>
+</div>
+
+<div id="scanUI">
+  <div id="scanBox"></div>
+  <div id="scanPanel">
+    <p id="scanText"></p>
+    <button class="big" id="captureBtn">Capture color</button>
+    <button class="alt" id="cancelScan">Cancel</button>
+  </div>
+</div>
+<div id="flash"></div><div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS=[["Red",355],["Blue",220],["Green",125],["Yellow",55],["Pink",320],["Orange",22],["Purple",272],["Cyan",185]];
+const GUNS={
+  pistol :{name:"Pistol", dmg:20,cool:350, mag:12,reload:1200,radius:.035,need:.20},
+  rifle  :{name:"Rifle",  dmg:12,cool:140, mag:30,reload:2000,radius:.030,need:.20,auto:true},
+  shotgun:{name:"Shotgun",dmg:45,cool:900, mag:6, reload:2600,radius:.090,need:.12},
+  sniper :{name:"Sniper", dmg:80,cool:1500,mag:4, reload:3000,radius:.012,need:.35,zoom:true}
+};
+const DEFAULTS={health:100,respawn:5,lives:0,minutes:5,killLimit:15,damage:1,regen:0,teams:false,friendly:false,unlimited:false,aim:1,pistol:true,rifle:true,shotgun:true,sniper:true,
+  env:"indoor",mode:"dm",caps:3,healthPacks:false,packHeal:50,packCool:30,grenades:2,nadeDmg:60,shield:true,shieldSecs:5,shieldCool:30};
+const ENV={indoor:[.45,.2],outdoor:[.48,.3],dim:[.35,.12]};   // minimum saturation, brightness
+const ITEMS={health:"Health pack",flag0:"Team 1 flag",flag1:"Team 2 flag"};
+const teamsOn=s=>s.teams||s.mode==="ctf";
+const neededItems=s=>[...(s.healthPacks?["health"]:[]),...(s.mode==="ctf"?["flag0","flag1"]:[])];
+const SETTING_UI=[
+  ["mode","Game mode",[["dm","Deathmatch"],["ctf","Capture the flag"]]],
+  ["env","Lighting",[["indoor","Indoors"],["outdoor","Outdoors"],["dim","Dusk / dim"]]],
+  ["caps","Flag captures to win",[1,3,5]],
+  ["healthPacks","Health packs"],
+  ["packHeal","Health per pack",[[25,"25"],[50,"50"],[100,"100"],[999,"Full"]]],
+  ["packCool","Health pack wait (sec)",[15,30,60]],
+  ["grenades","Grenades per life",[0,1,2,3,5]],
+  ["nadeDmg","Grenade damage",[40,60,100,200]],
+  ["shield","Shield"],
+  ["shieldSecs","Shield lasts (sec)",[3,5,8]],
+  ["shieldCool","Shield recharge (sec)",[15,30,60]],
+  ["health","Health points",[50,100,150,200,300,500]],
+  ["damage","Damage multiplier",[.5,1,1.5,2,10]],
+  ["respawn","Respawn seconds",[3,5,10,20,30]],
+  ["lives","Lives (0 = unlimited)",[0,1,3,5,10]],
+  ["minutes","Match minutes (0 = no limit)",[0,3,5,10,15,30]],
+  ["killLimit","Eliminations to win (0 = off)",[0,5,10,15,25,50]],
+  ["regen","Health regen per second",[0,2,5,10]],
+  ["aim","Aim assist",[[.7,"Strict"],[1,"Normal"],[1.8,"Easy"]]],
+  ["teams","Team battle"],["friendly","Friendly fire"],["unlimited","Unlimited ammo"],
+  ["pistol","Allow pistol"],["rifle","Allow rifle"],["shotgun","Allow shotgun"],["sniper","Allow sniper"]
+];
+
+let myId=null;
+try{myId=sessionStorage.getItem("tsid")}catch(e){}
+if(!myId){myId=Math.random().toString(36).slice(2,9);try{sessionStorage.setItem("tsid",myId)}catch(e){}}
+try{$("name").value=localStorage.getItem("tsname")||""}catch(e){}
+
+let peer=null,isHost=false,solo=false,hostConn=null,conns={},code="";
+let S=null,view=null;  // S: game state (host owns it). view: latest snapshot with timers
+let gun="pistol",ammo={},reloading=false,lastShot=0,firing=false,scanTarget=null,audio=null,wake=null;
+
+/* ---------- basics ---------- */
+function show(id){
+  for(const s of ["home","lobby","end"])$(s).classList.toggle("on",s===id);
+  $("hud").classList.toggle("on",id==="hud");
+  if(id!=="hud"){firing=false;$("cam").classList.remove("zoom")}
+}
+let toastT;
+function toast(m){$("toast").textContent=m;$("toast").style.display="block";clearTimeout(toastT);toastT=setTimeout(()=>$("toast").style.display="none",3500)}
+function beep(freq,dur,type="square",vol=.15){
+  if(!audio)return;
+  const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
+  o.type=type;o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(Math.max(40,freq/4),t+dur);
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(audio.destination);o.start(t);o.stop(t+dur);
+}
+async function startCamera(){
+  const v=$("cam");
+  if(v.srcObject&&v.srcObject.getVideoTracks()[0].readyState==="live"){v.play().catch(()=>{});return true}
+  try{
+    v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment",width:{ideal:1280},height:{ideal:720}},audio:false});
+    await v.play();return true;
+  }catch(e){toast("Camera blocked. Open the https:// link in Safari and allow the camera.");return false}
+}
+async function keepAwake(){try{wake=await navigator.wakeLock.request("screen")}catch(e){}}
+async function prepare(){
+  const n=$("name").value.trim();
+  if(!n){toast("Enter a call sign first");return null}
+  try{localStorage.setItem("tsname",n)}catch(e){}
+  audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+  if(!await startCamera())return null;
+  keepAwake();return n;
+}
+
+/* ---------- host logic ---------- */
+function newState(){return {phase:"lobby",settings:{...DEFAULTS},players:{},items:{health:null,flag0:null,flag1:null},carrier:[null,null],caps:[0,0],endsAt:0,feed:[],winner:""}}
+function addPlayer(id,name){
+  if(S.players[id]){S.players[id].online=true;S.players[id].name=name;return}
+  const used=Object.values(S.players).map(p=>p.slot);
+  const slot=COLORS.findIndex((c,i)=>!used.includes(i));
+  if(slot<0)return;
+  S.players[id]={id,name,slot,online:true,team:slot%2,color:null,hp:S.settings.health,kills:0,deaths:0,deadUntil:0,out:false,last:0,...fresh()};
+}
+const fresh=()=>({nades:0,armed:0,shieldUntil:0,shieldReady:0,packReady:0});
+function dropFlag(id){S.carrier.forEach((c,i)=>{if(c===id){S.carrier[i]=null;log(ITEMS["flag"+i]+" returned")}})}
+function log(m){S.feed.unshift(m);S.feed.length=Math.min(S.feed.length,4)}
+function hostHandle(from,m){
+  const p=S.players[from];if(!p||!m)return;
+  const st=S.settings,now=Date.now(),live=S.phase==="play"&&p.hp>0;
+  if(m.t==="color"&&S.players[m.id]&&Number.isFinite(m.h))S.players[m.id].color=m.h;
+  if(m.t==="item"&&Object.hasOwn(ITEMS,m.k)&&Number.isFinite(m.h))S.items[m.k]=m.h;
+  if(m.t==="team"&&S.phase==="lobby")p.team=1-p.team;
+  if(m.t==="shot")resolveShot(p,S.players[m.target],m.gun);
+  if(m.t==="throw"&&live&&p.nades>0&&now>=p.shieldUntil){p.nades--;p.armed++}
+  if(m.t==="boom"&&p.armed>0){
+    p.armed--;
+    if(live&&Array.isArray(m.targets))for(const id of new Set(m.targets))hurt(p,S.players[id],st.nadeDmg);
+  }
+  if(m.t==="shield"&&live&&st.shield&&now>=p.shieldReady){
+    p.shieldUntil=now+st.shieldSecs*1000;p.shieldReady=p.shieldUntil+st.shieldCool*1000;
+  }
+  if(m.t==="use"&&live)useItem(p,m.k);
+  broadcast();
+}
+function useItem(p,k){
+  const st=S.settings,now=Date.now();
+  if(k==="health"){
+    if(!st.healthPacks||now<p.packReady||p.hp>=st.health)return;
+    p.hp=Math.min(st.health,p.hp+st.packHeal);p.packReady=now+st.packCool*1000;
+    return;
+  }
+  if(st.mode!=="ctf"||(k!=="flag0"&&k!=="flag1"))return;
+  const flag=k==="flag0"?0:1,carried=S.carrier.indexOf(p.id);
+  if(flag!==p.team){
+    if(S.carrier[flag]===null){S.carrier[flag]=p.id;log(p.name+" took the "+ITEMS[k])}
+  }else if(carried>=0&&S.carrier[flag]===null){
+    S.carrier[carried]=null;S.caps[p.team]++;log(p.name+" captured the flag!");checkEnd();
+  }
+}
+function resolveShot(a,v,g){
+  const s=S.settings,w=GUNS[g],now=Date.now();
+  if(!w||!s[g]||a.hp<=0||now<a.shieldUntil||now-a.last<w.cool*.7)return;
+  a.last=now;
+  hurt(a,v,w.dmg);
+}
+function hurt(a,v,base){
+  const s=S.settings,now=Date.now();
+  if(S.phase!=="play"||!v||v===a||!v.online||v.hp<=0||now<v.shieldUntil)return;
+  if(teamsOn(s)&&!s.friendly&&a.team===v.team)return;
+  v.hp=Math.max(0,v.hp-Math.round(base*s.damage));
+  event(a.id,{t:"hit",kill:v.hp===0});
+  event(v.id,{t:"hurt",by:a.name});
+  if(v.hp===0){
+    v.deaths++;a.kills+=(teamsOn(s)&&a.team===v.team)?-1:1;
+    log(a.name+" eliminated "+v.name);
+    dropFlag(v.id);
+    if(s.lives&&v.deaths>=s.lives)v.out=true;else v.deadUntil=now+s.respawn*1000;
+    checkEnd();
+  }
+}
+function checkEnd(timeUp){
+  if(solo||S.phase!=="play")return;
+  const s=S.settings,all=Object.values(S.players).filter(p=>p.online);
+  const teamKills=t=>Object.values(S.players).filter(p=>p.team===t).reduce((n,p)=>n+p.kills,0);
+  const alive=all.filter(p=>!p.out),ctf=s.mode==="ctf",teams=teamsOn(s);
+  const sides=new Set(alive.map(p=>teams?p.team:p.id));
+  const reached=ctf?S.caps.some(c=>c>=s.caps):s.killLimit&&(teams?[0,1].some(t=>teamKills(t)>=s.killLimit):all.some(p=>p.kills>=s.killLimit));
+  const lastStanding=s.lives&&sides.size<=1;
+  if(!(timeUp||reached||lastStanding))return;
+  S.phase="end";
+  if(teams){
+    let a=ctf?S.caps[0]:teamKills(0),b=ctf?S.caps[1]:teamKills(1);
+    if(lastStanding&&sides.size===1)S.winner="Team "+([...sides][0]+1)+" wins";
+    else S.winner=a===b?"Draw":"Team "+(a>b?1:2)+" wins";
+  }else{
+    const r=(lastStanding&&alive.length===1)?alive:[...all].sort((x,y)=>y.kills-x.kills||x.deaths-y.deaths);
+    S.winner=(r[1]&&r[0].kills===r[1].kills&&r[0].deaths===r[1].deaths&&r.length>1)?"Draw":(r[0]?r[0].name+" wins":"Draw");
+  }
+}
+function startMatch(){
+  const s=S.settings,ps=Object.values(S.players).filter(p=>p.online);
+  if(!["pistol","rifle","shotgun","sniper"].some(g=>s[g]))return toast("Allow at least one gun");
+  if(!solo){
+    if(ps.length<2)return toast("Need at least 2 players");
+    if(ps.some(p=>p.color===null))return toast("Scan every player's color first");
+    if(neededItems(s).some(k=>S.items[k]===null))return toast("Scan every item first");
+    if(teamsOn(s)&&new Set(ps.map(p=>p.team)).size<2)return toast("Put at least one player on each team");
+  }
+  for(const p of Object.values(S.players))Object.assign(p,{hp:s.health,kills:0,deaths:0,deadUntil:0,out:false,last:0,...fresh(),nades:s.grenades});
+  S.carrier=[null,null];S.caps=[0,0];
+  S.phase="play";S.feed=[];S.winner="";S.endsAt=s.minutes?Date.now()+s.minutes*60000:0;
+  broadcast();
+}
+let ticks=0;
+setInterval(()=>{
+  if(!isHost||!S||S.phase!=="play")return;
+  const now=Date.now(),s=S.settings;ticks++;
+  for(const p of Object.values(S.players)){
+    if(!p.online)dropFlag(p.id);
+    if(p.hp<=0&&!p.out&&now>=p.deadUntil){p.hp=s.health;p.nades=s.grenades}
+    else if(p.hp>0&&s.regen&&ticks%2===0)p.hp=Math.min(s.health,p.hp+s.regen);
+  }
+  if(S.endsAt&&now>=S.endsAt)checkEnd(true);
+  broadcast();
+},500);
+
+/* ---------- networking ---------- */
+function snapshot(){
+  const now=Date.now(),c=JSON.parse(JSON.stringify(S));
+  c.left=S.endsAt?Math.max(0,S.endsAt-now):-1;
+  for(const p of Object.values(c.players)){p.wait=Math.max(0,p.deadUntil-now);for(const k of ["shield","shieldReady","packReady"])p[k+"Left"]=Math.max(0,p[k==="shield"?"shieldUntil":k]-now)}
+  return c;
+}
+let prevPhase="lobby";
+function broadcast(){
+  const c=snapshot();
+  for(const k in conns)if(conns[k].open)conns[k].send({t:"state",S:c});
+  render(c);
+}
+function event(id,m){if(id===myId)onEvent(m);else if(conns[id]&&conns[id].open)conns[id].send(m)}
+function send(m){if(isHost)hostHandle(myId,m);else if(hostConn&&hostConn.open)hostConn.send(m)}
+
+async function host(isSolo){
+  const name=await prepare();if(!name)return;
+  solo=isSolo;isHost=true;S=newState();addPlayer(myId,name);
+  if(solo){
+    S.players.dummy={id:"dummy",name:"Target",slot:1,online:true,team:1,color:null,hp:S.settings.health,kills:0,deaths:0,deadUntil:0,out:false,last:0,...fresh()};
+    code="SOLO";broadcast();return;
+  }
+  if(!window.Peer)return toast("Couldn't load networking. Check your internet and reload.");
+  code=Array.from({length:4},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.random()*24|0]).join("");
+  toast("Creating game…");
+  peer=new Peer("tagstrike-v2-"+code);
+  peer.on("open",()=>{$("toast").style.display="none";broadcast()});
+  peer.on("connection",c=>{
+    let id=null;
+    c.on("data",m=>{
+      if(m&&m.t==="join"&&typeof m.id==="string"&&m.id!==myId){
+        id=m.id;addPlayer(id,String(m.name).slice(0,14));
+        if(!S.players[id]){c.send({t:"full"});return}
+        conns[id]=c;broadcast();
+      }else if(id)hostHandle(id,m);
+    });
+    c.on("close",()=>{if(id&&conns[id]===c&&S){delete conns[id];if(S.players[id])S.players[id].online=false;broadcast()}});
+  });
+  peer.on("disconnected",()=>{if(peer&&!peer.destroyed)peer.reconnect()});
+  peer.on("error",e=>{if(e.type==="unavailable-id"){peer.destroy();host(false)}else toast("Network: "+e.type)});
+}
+async function join(){
+  const name=await prepare();if(!name)return;
+  code=$("joinCode").value.trim().toUpperCase();
+  if(code.length!==4)return toast("Enter the 4-letter code");
+  if(!window.Peer)return toast("Couldn't load networking. Check your internet and reload.");
+  solo=false;isHost=false;toast("Connecting…");
+  if(peer)peer.destroy();
+  peer=new Peer();
+  peer.on("open",()=>{
+    const c=hostConn=peer.connect("tagstrike-v2-"+code,{reliable:true});
+    const timer=setTimeout(()=>{if(!c.open)toast("Can't reach the host. Get on the same Wi-Fi and try again.")},12000);
+    c.on("open",()=>{clearTimeout(timer);$("toast").style.display="none";c.send({t:"join",id:myId,name})});
+    c.on("data",m=>{
+      if(m.t==="state")render(m.S);else if(m.t==="full")toast("Game is full (8 players)");else onEvent(m);
+    });
+    c.on("close",()=>{if(hostConn===c){toast("Disconnected. Tap Join to get back in.");S=null;prevPhase="lobby";settingsKey="";show("home")}});
+  });
+  peer.on("error",e=>toast(e.type==="peer-unavailable"?"No game with that code":"Network: "+e.type));
+}
+function leave(){
+  const p=peer;peer=null;hostConn=null;conns={};S=null;isHost=false;solo=false;prevPhase="lobby";settingsKey="";
+  if(p)p.destroy();show("home");
+}
+
+/* ---------- screens ---------- */
+let settingsKey="";
+function render(state){
+  const starting=state.phase==="play"&&prevPhase!=="play";
+  prevPhase=state.phase;view=state;S=isHost?S:state;
+  const me=state.players[myId];if(!me)return;
+  if(state.phase==="lobby")renderLobby(state);
+  else if(state.phase==="play"){
+    if(starting){ammo={};reloading=false;gun=Object.keys(GUNS).find(g=>state.settings[g]);startCamera();show("hud");$("scanUI").classList.remove("on");scanTarget=null}
+    renderHud(state);
+  }else{
+    $("winner").textContent=state.winner+(state.settings.mode==="ctf"?" ("+state.caps[0]+" - "+state.caps[1]+")":"");
+    $("scores").innerHTML=Object.values(state.players).sort((a,b)=>b.kills-a.kills).map(p=>
+      `<div class="row"><span>${dot(p)}${esc(p.name)}${teamsOn(state.settings)?" (Team "+(p.team+1)+")":""}</span><span>${p.kills} elims / ${p.deaths} deaths</span></div>`).join("");
+    $("againBtn").style.display=isHost?"block":"none";
+    show("end");
+  }
+}
+const dot=p=>`<span class="dot" style="background:hsl(${p.color??COLORS[p.slot][1]},90%,52%)"></span>`;
+function renderLobby(st){
+  if(!$("scanUI").classList.contains("on"))show("lobby");
+  $("code").textContent=code;
+  const html=Object.values(st.players).map(p=>{
+    const team=teamsOn(st.settings)?` · Team ${p.team+1}`:"";
+    const status=!p.online?"offline":p.color===null?"wear "+COLORS[p.slot][0]+", not scanned":"ready";
+    const btn=p.id!==myId?`<button data-scan="${esc(p.id)}">Scan</button>`:(teamsOn(st.settings)?`<button data-team="1">Switch team</button>`:"");
+    return `<div class="row"><span>${dot(p)}${esc(p.name)}${p.id===myId?" (you)":""}<br><small>${status}${team}</small></span>${btn}</div>`;
+  }).join("");
+  if($("players").innerHTML!==html)$("players").innerHTML=html;
+  const items=neededItems(st.settings).map(k=>`<div class="row"><span>${ITEMS[k]}<br><small>${st.items[k]===null?"not scanned":"ready"}</small></span><button data-scan="item:${k}">Scan</button></div>`).join("");
+  const itemsHtml=items?"<h3>Items</h3><p>Use a bright object in a color no player wears. Scan it, then leave it where it belongs.</p>"+items:"";
+  if($("items").innerHTML!==itemsHtml)$("items").innerHTML=itemsHtml;
+  $("startBtn").style.display=isHost?"block":"none";
+  $("hostNote").textContent=isHost?"":"(host controls these)";
+  const key=JSON.stringify(st.settings)+isHost;
+  if(key!==settingsKey){
+    settingsKey=key;
+    $("settings").innerHTML=SETTING_UI.map(([k,label,opts])=>{
+      const off=isHost?"":"disabled",v=st.settings[k];
+      const field=opts?`<select data-k="${k}" ${off}>${opts.map(o=>{const [val,txt]=Array.isArray(o)?o:[o,o];return `<option value="${val}" ${val===v?"selected":""}>${txt}</option>`}).join("")}</select>`
+        :`<input type="checkbox" data-k="${k}" ${v?"checked":""} ${off}>`;
+      return `<div class="row"><span>${label}</span>${field}</div>`;
+    }).join("");
+  }
+}
+$("settings").addEventListener("change",e=>{
+  const k=e.target.dataset.k;if(!k||!isHost)return;
+  S.settings[k]=e.target.type==="checkbox"?e.target.checked:(isNaN(e.target.value)?e.target.value:Number(e.target.value));
+  broadcast();
+});
+const onScanClick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  if(b.dataset.team)return send({t:"team"});
+  scanTarget=b.dataset.scan;
+  const label=scanTarget.startsWith("item:")?ITEMS[scanTarget.slice(5)]:S.players[scanTarget].name;
+  $("scanText").textContent="Put "+label+"'s color inside the square, filling it.";
+  for(const s of ["home","lobby","end"])$(s).classList.remove("on");
+  startCamera();$("scanUI").classList.add("on");
+};
+$("players").addEventListener("click",onScanClick);
+$("items").addEventListener("click",onScanClick);
+
+function renderHud(st){
+  const me=st.players[myId],s=st.settings;
+  $("hpText").textContent="HP "+me.hp+"/"+s.health;
+  $("hpfill").style.width=(100*me.hp/s.health)+"%";
+  $("kd").textContent=me.kills+" K / "+me.deaths+" D";
+  const sec=Math.ceil(st.left/1000);
+  $("clock").textContent=st.left<0?"":Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+  $("feed").innerHTML=st.feed.map(esc).join("<br>")+(solo?"<br>Practice target HP: "+st.players.dummy.hp:"");
+  $("dead").style.display=me.hp<=0?"flex":"none";
+  if(me.hp<=0){
+    firing=false;ammo={};
+    $("dead").textContent=me.out?"You're out. Lower your phone and step aside.":"Eliminated! Back in "+Math.ceil(me.wait/1000)+"s";
+  }
+  const secs=ms=>Math.ceil(ms/1000)+"s";
+  $("nade").style.display=s.grenades?"":"none";
+  $("nade").textContent="Grenade x"+me.nades;
+  $("shield").style.display=s.shield?"":"none";
+  $("shield").textContent=me.shieldLeft>0?"Shield ON "+secs(me.shieldLeft):me.shieldReadyLeft>0?"Shield "+secs(me.shieldReadyLeft):"Shield";
+  $("hud").classList.toggle("shielded",me.shieldLeft>0);
+  $("flags").textContent=s.mode!=="ctf"?"":"Team 1: "+st.caps[0]+"  Team 2: "+st.caps[1]+"  (you: Team "+(me.team+1)+")"+(st.carrier.includes(myId)?"  YOU HAVE THE FLAG":"");
+  drawGuns(s);
+}
+let gunsKey="";
+function drawGuns(s){
+  const list=Object.keys(GUNS).filter(g=>s[g]),key=list+gun;
+  if(key!==gunsKey){
+    gunsKey=key;
+    $("guns").innerHTML=list.map(g=>`<button data-g="${g}" class="${g===gun?"sel":""}">${GUNS[g].name}</button>`).join("");
+  }
+  const w=GUNS[gun];
+  if(ammo[gun]===undefined)ammo[gun]=w.mag;
+  $("ammo").textContent=reloading?"…":s.unlimited?"∞":ammo[gun]+"/"+w.mag;
+  const size=Math.max(22,Math.min(innerWidth,innerHeight)*w.radius*2*(w.zoom?2:1));
+  $("cross").style.width=$("cross").style.height=size+"px";
+  $("cam").classList.toggle("zoom",!!w.zoom);
+}
+
+/* ---------- vision ---------- */
+const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
+canvas.width=canvas.height=48;
+function hsv(r,g,b){
+  const max=Math.max(r,g,b),d=max-Math.min(r,g,b);let h=0;
+  if(d){h=max===r?((g-b)/d)%6:max===g?(b-r)/d+2:(r-g)/d+4;h=(h*60+360)%360}
+  return [h,max?d/max:0,max/255];
+}
+const hueDist=(a,b)=>{const d=Math.abs(a-b)%360;return d>180?360-d:d};
+// hues of the vivid pixels in a centred square; radius is a fraction of the short side of the frame
+function sample(radius){
+  const v=$("cam");if(!v.videoWidth)return {hues:[],total:1};
+  const r=Math.max(4,Math.min(v.videoWidth,v.videoHeight)*radius);
+  ctx.drawImage(v,v.videoWidth/2-r,v.videoHeight/2-r,r*2,r*2,0,0,48,48);
+  const d=ctx.getImageData(0,0,48,48).data,hues=[],[minS,minV]=ENV[S?S.settings.env:"indoor"];
+  for(let i=0;i<d.length;i+=4){
+    const [h,s,val]=hsv(d[i],d[i+1],d[i+2]);
+    if(s>minS&&val>minV)hues.push(h);
+  }
+  return {hues,total:d.length/4};
+}
+// sort vivid pixels into whichever scanned player or item colour is closest
+function classify(radius){
+  const {hues,total}=sample(radius),st=S.settings;
+  const known=Object.values(S.players).filter(p=>p.color!==null&&p.online).map(p=>[p.id,p.color])
+    .concat(neededItems(st).filter(k=>S.items[k]!==null).map(k=>["item:"+k,S.items[k]]));
+  const share={};
+  for(const h of hues){
+    let best=null,bd=14*st.aim;
+    for(const [id,c] of known){const d=hueDist(h,c);if(d<bd){bd=d;best=id}}
+    if(best)share[best]=(share[best]||0)+1/total;
+  }
+  return share;
+}
+function isEnemy(id){
+  const p=S.players[id],me=S.players[myId],s=S.settings;
+  return !!p&&id!==myId&&p.hp>0&&!(teamsOn(s)&&!s.friendly&&p.team===me.team);
+}
+function findTarget(){
+  if(!S)return null;
+  const s=S.settings,w=GUNS[gun];
+  const top=Object.entries(classify(w.radius*(s.aim>1?1.3:1))).sort((a,b)=>b[1]-a[1])[0];
+  if(!top||top[1]<w.need/s.aim||!isEnemy(top[0]))return null;
+  return S.players[top[0]];
+}
+// an item must be close enough to fill much of the middle of the screen
+function findItem(){
+  const share=classify(.12);
+  return neededItems(S.settings).find(k=>share["item:"+k]>.45)||null;
+}
+function itemLabel(k){
+  const me=view.players[myId];
+  if(k==="health")return me.packReadyLeft>0?"Health pack in "+Math.ceil(me.packReadyLeft/1000)+"s":"Use health pack";
+  const flag=k==="flag0"?0:1;
+  if(flag!==me.team)return S.carrier[flag]===null?"Grab enemy flag":null;
+  return S.carrier.includes(myId)&&S.carrier[flag]===null?"Capture!":null;
+}
+let nearItem=null;
+setInterval(()=>{
+  if(!S||S.phase!=="play"||!$("hud").classList.contains("on"))return;
+  const t=findTarget();
+  $("cross").classList.toggle("lock",!!t);
+  $("lockName").textContent=t?t.name:"";
+  nearItem=findItem();
+  const label=nearItem&&S.players[myId].hp>0?itemLabel(nearItem):null;
+  $("use").style.display=label?"block":"none";
+  if(label)$("use").textContent=label;
+},150);
+$("use").onclick=()=>{if(nearItem)send({t:"use",k:nearItem})};
+let cooking=false;
+$("nade").onclick=()=>{
+  const me=view.players[myId];
+  if(cooking||me.hp<=0||me.nades<=0||me.shieldLeft>0)return;
+  cooking=true;send({t:"throw"});
+  toast("Grenade out! Keep aiming where you want it");beep(600,.1,"triangle");
+  setTimeout(()=>{
+    cooking=false;
+    if(!S||S.phase!=="play")return;
+    beep(90,.8,"sawtooth",.5);
+    const targets=Object.entries(classify(.4)).filter(([id,n])=>n>=.012&&isEnemy(id)).map(([id])=>id);
+    send({t:"boom",targets});
+  },2000);
+};
+$("shield").onclick=()=>{const me=view.players[myId];if(me.hp>0&&me.shieldReadyLeft<=0){send({t:"shield"});beep(900,.4,"sine")}};
+$("captureBtn").onclick=()=>{
+  const {hues,total}=sample(.04);
+  if(hues.length/total<.5)return toast("Too dull or dark. Use a bright, solid color (not black, white or grey).");
+  // average on a circle so reds near 0/360 work
+  const x=hues.reduce((n,h)=>n+Math.cos(h*Math.PI/180),0),y=hues.reduce((n,h)=>n+Math.sin(h*Math.PI/180),0);
+  const h=Math.round((Math.atan2(y,x)*180/Math.PI+360)%360);
+  const taken=Object.values(S.players).filter(p=>p.id!==scanTarget&&p.color!==null).map(p=>[p.name,p.color])
+    .concat(Object.keys(ITEMS).filter(k=>"item:"+k!==scanTarget&&S.items[k]!==null&&neededItems(S.settings).includes(k)).map(k=>[ITEMS[k],S.items[k]]));
+  const clash=taken.find(([,c])=>hueDist(c,h)<22);
+  if(clash)return toast("Too close to "+clash[0]+"'s color. Use a different one.");
+  const id=scanTarget;closeScan();
+  send(id.startsWith("item:")?{t:"item",k:id.slice(5),h}:{t:"color",id,h});toast("Color saved");
+};
+function closeScan(){scanTarget=null;$("scanUI").classList.remove("on");if(S&&S.phase==="lobby")show("lobby")}
+$("cancelScan").onclick=closeScan;
+
+/* ---------- shooting ---------- */
+function shoot(){
+  if(!S||S.phase!=="play")return;
+  const me=S.players[myId],w=GUNS[gun],now=Date.now();
+  if(me.hp<=0||view.players[myId].shieldLeft>0||reloading||now-lastShot<w.cool)return;
+  if(!S.settings.unlimited){
+    if(ammo[gun]<=0)return reload();
+    ammo[gun]--;
+  }
+  lastShot=now;
+  beep(gun==="shotgun"?160:gun==="sniper"?220:gun==="rifle"?420:520,gun==="sniper"?.4:.12,"sawtooth",.25);
+  const t=findTarget();
+  if(t)send({t:"shot",target:t.id,gun});
+  drawGuns(S.settings);
+}
+function reload(){
+  if(!S||reloading||ammo[gun]===GUNS[gun].mag)return;
+  reloading=true;const g=gun;beep(200,.08,"triangle");drawGuns(S.settings);
+  setTimeout(()=>{reloading=false;ammo[g]=GUNS[g].mag;beep(700,.08,"triangle");if(S&&S.phase==="play")drawGuns(S.settings)},GUNS[g].reload);
+}
+function onEvent(m){
+  if(m.t==="hit"){beep(m.kill?900:1400,m.kill?.35:.08,"square");$("cross").animate([{transform:"translate(-50%,-50%) scale(1.8)"},{transform:"translate(-50%,-50%) scale(1)"}],200)}
+  if(m.t==="hurt"){
+    beep(110,.3,"sawtooth",.4);
+    const f=$("flash");f.style.transition="none";f.style.opacity=.55;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{f.style.transition="opacity .5s";f.style.opacity=0}));
+  }
+}
+setInterval(()=>{if(firing&&GUNS[gun].auto)shoot()},50);
+$("fire").addEventListener("pointerdown",e=>{e.preventDefault();firing=true;shoot()});
+for(const ev of ["pointerup","pointercancel","pointerleave"])$("fire").addEventListener(ev,()=>firing=false);
+$("reload").onclick=reload;
+$("guns").addEventListener("click",e=>{const g=e.target.dataset.g;if(g&&!reloading){gun=g;drawGuns(S.settings)}});
+
+$("hostBtn").onclick=()=>host(false);
+$("soloBtn").onclick=()=>host(true);
+$("joinBtn").onclick=join;
+$("startBtn").onclick=startMatch;
+$("leaveBtn").onclick=leave;
+$("quitBtn").onclick=()=>{if(!isHost||solo)return leave();S.phase="lobby";broadcast()};
+$("againBtn").onclick=()=>{S.phase="lobby";broadcast()};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&S){startCamera();keepAwake();audio&&audio.resume()}});
+</script>
+</body>
+</html>
