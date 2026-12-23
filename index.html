@@ -131,7 +131,7 @@ const GUNS={
   shotgun:{name:"Shotgun",dmg:45,cool:900, mag:6, reload:2600,radius:.090,need:.12},
   sniper :{name:"Sniper", dmg:80,cool:1500,mag:4, reload:3000,radius:.012,need:.35,zoom:true}
 };
-const DEFAULTS={health:100,respawn:5,lives:0,minutes:5,killLimit:15,damage:1,regen:0,teams:false,friendly:false,unlimited:false,aim:1,pistol:true,rifle:true,shotgun:true,sniper:true,
+const DEFAULTS={health:100,respawn:5,lives:0,minutes:5,killLimit:15,damage:1,regen:0,teams:false,friendly:false,unlimited:false,mags:4,aim:1,pistol:true,rifle:true,shotgun:true,sniper:true,
   env:"indoor",mode:"dm",caps:3,healthPacks:false,packHeal:50,packCool:30,grenades:2,nadeDmg:60,shield:true,shieldSecs:5,shieldCool:30};
 const ENV={indoor:[.45,.2],outdoor:[.48,.3],dim:[.35,.12]};   // minimum saturation, brightness
 const ITEMS={health:"Health pack",flag0:"Team 1 flag",flag1:"Team 2 flag"};
@@ -153,11 +153,11 @@ const SETTING_UI=[
   ["damage","Damage multiplier",[.5,1,1.5,2,10]],
   ["respawn","Respawn seconds",[3,5,10,20,30]],
   ["lives","Lives (0 = unlimited)",[0,1,3,5,10]],
-  ["minutes","Match minutes (0 = no limit)",[0,3,5,10,15,30]],
+  ["minutes","Round time",[[0,"Unlimited"],[1,"1 min"],[2,"2 min"],[3,"3 min"],[5,"5 min"],[10,"10 min"],[15,"15 min"],[20,"20 min"],[30,"30 min"],[45,"45 min"],[60,"60 min"]]],
   ["killLimit","Eliminations to win (0 = off)",[0,5,10,15,25,50]],
   ["regen","Health regen per second",[0,2,5,10]],
   ["aim","Aim assist",[[.7,"Strict"],[1,"Normal"],[1.8,"Easy"]]],
-  ["teams","Team battle"],["friendly","Friendly fire"],["unlimited","Unlimited ammo"],
+  ["teams","Team battle"],["friendly","Friendly fire"],["unlimited","Unlimited ammo"],["mags","Spare magazines per gun",[1,2,4,8,12]],
   ["pistol","Allow pistol"],["rifle","Allow rifle"],["shotgun","Allow shotgun"],["sniper","Allow sniper"]
 ];
 
@@ -168,7 +168,7 @@ try{$("name").value=localStorage.getItem("tsname")||""}catch(e){}
 
 let peer=null,isHost=false,solo=false,hostConn=null,conns={},code="";
 let S=null,view=null;  // S: game state (host owns it). view: latest snapshot with timers
-let gun="pistol",ammo={},reloading=false,lastShot=0,firing=false,scanTarget=null,audio=null,wake=null;
+let gun="pistol",ammo={},reserve={},life=0,dryAt=0,reloading=false,lastShot=0,firing=false,scanTarget=null,audio=null,wake=null;
 
 /* ---------- basics ---------- */
 function show(id){
@@ -198,6 +198,7 @@ async function prepare(){
   const n=$("name").value.trim();
   if(!n){toast("Enter a call sign first");return null}
   try{localStorage.setItem("tsname",n)}catch(e){}
+  try{navigator.audioSession.type="playback"}catch(e){}   // lets iPhone play sound with the silent switch on
   audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
   if(!await startCamera())return null;
   keepAwake();return n;
@@ -294,6 +295,7 @@ function startMatch(){
   if(!solo){
     if(ps.length<2)return toast("Need at least 2 players");
     if(ps.some(p=>p.color===null))return toast("Scan every player's color first");
+    if(!s.minutes&&s.mode==="dm"&&!s.lives&&!s.killLimit)return toast("Unlimited time needs a way to end: set Lives or Eliminations to win");
     if(neededItems(s).some(k=>S.items[k]===null))return toast("Scan every item first");
     if(teamsOn(s)&&new Set(ps.map(p=>p.team)).size<2)return toast("Put at least one player on each team");
   }
@@ -341,7 +343,7 @@ async function host(isSolo){
   if(!window.Peer)return toast("Couldn't load networking. Check your internet and reload.");
   code=Array.from({length:4},()=>"ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.random()*24|0]).join("");
   toast("Creating game…");
-  peer=new Peer("tagstrike-v2-"+code);
+  peer=new Peer("tagstrike-v3-"+code);
   peer.on("open",()=>{$("toast").style.display="none";broadcast()});
   peer.on("connection",c=>{
     let id=null;
@@ -366,7 +368,7 @@ async function join(){
   if(peer)peer.destroy();
   peer=new Peer();
   peer.on("open",()=>{
-    const c=hostConn=peer.connect("tagstrike-v2-"+code,{reliable:true});
+    const c=hostConn=peer.connect("tagstrike-v3-"+code,{reliable:true});
     const timer=setTimeout(()=>{if(!c.open)toast("Can't reach the host. Get on the same Wi-Fi and try again.")},12000);
     c.on("open",()=>{clearTimeout(timer);$("toast").style.display="none";c.send({t:"join",id:myId,name})});
     c.on("data",m=>{
@@ -389,7 +391,7 @@ function render(state){
   const me=state.players[myId];if(!me)return;
   if(state.phase==="lobby")renderLobby(state);
   else if(state.phase==="play"){
-    if(starting){ammo={};reloading=false;gun=Object.keys(GUNS).find(g=>state.settings[g]);startCamera();show("hud");$("scanUI").classList.remove("on");scanTarget=null}
+    if(starting){newLoadout();reloading=false;gun=Object.keys(GUNS).find(g=>state.settings[g]);startCamera();show("hud");$("scanUI").classList.remove("on");scanTarget=null}
     renderHud(state);
   }else{
     $("winner").textContent=state.winner+(state.settings.mode==="ctf"?" ("+state.caps[0]+" - "+state.caps[1]+")":"");
@@ -449,11 +451,11 @@ function renderHud(st){
   $("hpfill").style.width=(100*me.hp/s.health)+"%";
   $("kd").textContent=me.kills+" K / "+me.deaths+" D";
   const sec=Math.ceil(st.left/1000);
-  $("clock").textContent=st.left<0?"":Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+  $("clock").textContent=st.left<0?"Time ∞":Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
   $("feed").innerHTML=st.feed.map(esc).join("<br>")+(solo?"<br>Practice target HP: "+st.players.dummy.hp:"");
   $("dead").style.display=me.hp<=0?"flex":"none";
   if(me.hp<=0){
-    firing=false;ammo={};
+    firing=false;newLoadout();
     $("dead").textContent=me.out?"You're out. Lower your phone and step aside.":"Eliminated! Back in "+Math.ceil(me.wait/1000)+"s";
   }
   const secs=ms=>Math.ceil(ms/1000)+"s";
@@ -473,8 +475,8 @@ function drawGuns(s){
     $("guns").innerHTML=list.map(g=>`<button data-g="${g}" class="${g===gun?"sel":""}">${GUNS[g].name}</button>`).join("");
   }
   const w=GUNS[gun];
-  if(ammo[gun]===undefined)ammo[gun]=w.mag;
-  $("ammo").textContent=reloading?"…":s.unlimited?"∞":ammo[gun]+"/"+w.mag;
+  if(ammo[gun]===undefined){ammo[gun]=w.mag;reserve[gun]=w.mag*s.mags}
+  $("ammo").innerHTML=s.unlimited?"∞":(reloading?"…":ammo[gun])+" / "+reserve[gun]+"<br><small>Total "+(ammo[gun]+reserve[gun])+"</small>";
   const size=Math.max(22,Math.min(innerWidth,innerHeight)*w.radius*2*(w.zoom?2:1));
   $("cross").style.width=$("cross").style.height=size+"px";
   $("cam").classList.toggle("zoom",!!w.zoom);
@@ -581,25 +583,66 @@ function closeScan(){scanTarget=null;$("scanUI").classList.remove("on");if(S&&S.
 $("cancelScan").onclick=closeScan;
 
 /* ---------- shooting ---------- */
+function newLoadout(){ammo={};reserve={};life++;dryAt=0}
 function shoot(){
   if(!S||S.phase!=="play")return;
   const me=S.players[myId],w=GUNS[gun],now=Date.now();
   if(me.hp<=0||view.players[myId].shieldLeft>0||reloading||now-lastShot<w.cool)return;
   if(!S.settings.unlimited){
-    if(ammo[gun]<=0)return reload();
+    if(ammo[gun]<=0){
+      if(reserve[gun]>0)return reload();
+      lastShot=now;firing=false;beep(1800,.03,"square",.1);return toast("Out of ammo for this gun");
+    }
     ammo[gun]--;
   }
   lastShot=now;
-  beep(gun==="shotgun"?160:gun==="sniper"?220:gun==="rifle"?420:520,gun==="sniper"?.4:.12,"sawtooth",.25);
+  gunSound(gun);
   const t=findTarget();
   if(t)send({t:"shot",target:t.id,gun});
   drawGuns(S.settings);
 }
 function reload(){
-  if(!S||reloading||ammo[gun]===GUNS[gun].mag)return;
-  reloading=true;const g=gun;beep(200,.08,"triangle");drawGuns(S.settings);
-  setTimeout(()=>{reloading=false;ammo[g]=GUNS[g].mag;beep(700,.08,"triangle");if(S&&S.phase==="play")drawGuns(S.settings)},GUNS[g].reload);
+  if(!S||reloading||S.settings.unlimited||ammo[gun]===GUNS[gun].mag||reserve[gun]<=0)return;
+  reloading=true;const g=gun,mine=life;beep(200,.08,"triangle");drawGuns(S.settings);
+  setTimeout(()=>{
+    reloading=false;
+    if(mine===life){
+      const n=Math.min(GUNS[g].mag-ammo[g],reserve[g]);
+      ammo[g]+=n;reserve[g]-=n;beep(700,.08,"triangle");
+    }
+    if(S&&S.phase==="play")drawGuns(S.settings);
+  },GUNS[g].reload);
 }
+// if every gun is empty, send one spare magazine each after 15s so a round with no timer can't stall
+setInterval(()=>{
+  if(!S||S.phase!=="play"||S.settings.unlimited||S.players[myId].hp<=0){dryAt=0;return}
+  const list=Object.keys(GUNS).filter(g=>S.settings[g]);
+  if(!list.every(g=>ammo[g]===0&&reserve[g]===0)){dryAt=0;return}
+  if(!dryAt){dryAt=Date.now()+15000;toast("All guns empty. Resupply in 15 seconds")}
+  else if(Date.now()>=dryAt){for(const g of list)reserve[g]=GUNS[g].mag;dryAt=0;toast("Resupplied! Tap Reload");drawGuns(S.settings)}
+},500);
+
+/* ---------- gun sounds ---------- */
+let noiseBuf=null;
+// a burst of filtered noise: the crack of a shot, or a mechanical click
+function noise(delay,dur,freq,vol,type="lowpass"){
+  if(!audio)return;
+  if(!noiseBuf){
+    noiseBuf=audio.createBuffer(1,audio.sampleRate,audio.sampleRate);
+    const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  }
+  const t=audio.currentTime+delay,src=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain();
+  src.buffer=noiseBuf;f.type=type;f.frequency.value=freq;
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  src.connect(f).connect(g).connect(audio.destination);src.start(t);src.stop(t+dur);
+}
+const SOUNDS={
+  pistol(){noise(0,.14,3200,.6);beep(260,.09,"triangle",.4)},
+  rifle(){noise(0,.09,5000,.55);beep(180,.07,"sawtooth",.25)},
+  shotgun(){noise(0,.5,1300,1);beep(110,.3,"sine",.7);noise(.55,.06,2000,.35,"bandpass");noise(.7,.06,1500,.35,"bandpass")},
+  sniper(){noise(0,.35,6000,.9);noise(.02,1.1,900,.7);beep(90,.6,"sine",.8);noise(.35,.5,700,.25);noise(.95,.05,3000,.3,"bandpass")}
+};
+const gunSound=g=>SOUNDS[g]();
 function onEvent(m){
   if(m.t==="hit"){beep(m.kill?900:1400,m.kill?.35:.08,"square");$("cross").animate([{transform:"translate(-50%,-50%) scale(1.8)"},{transform:"translate(-50%,-50%) scale(1)"}],200)}
   if(m.t==="hurt"){
